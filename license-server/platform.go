@@ -31,6 +31,7 @@ func migratePlatform(db *sql.DB) error {
 	// Additive migration: existing MVP rows are preserved and assigned to GOWA Blast.
 	if err := ensureColumn(db, "licenses", "product_id", "TEXT NOT NULL DEFAULT 'gowa-blast'"); err != nil { return err }
 	if err := ensureColumn(db, "licenses", "plan_id", "TEXT NOT NULL DEFAULT 'gowa-blast-lifetime'"); err != nil { return err }
+	if err := ensureColumn(db, "licenses", "expires_at", "INTEGER"); err != nil { return err }
 	_, err := db.Exec(`
 CREATE TABLE IF NOT EXISTS products (
  id TEXT PRIMARY KEY,
