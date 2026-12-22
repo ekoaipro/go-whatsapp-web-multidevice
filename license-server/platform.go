@@ -68,7 +68,8 @@ INSERT OR IGNORE INTO plans(id,product_id,code,name,billing_type,duration_days,d
 UPDATE licenses SET product_id='gowa-blast', plan_id='gowa-blast-lifetime'
  WHERE product_id='' OR product_id IS NULL;
 `)
-	return err
+	if err != nil { return err }
+	return migrateActivationTable(db)
 }
 
 func ensureColumn(db *sql.DB, table, column, definition string) error {
@@ -150,4 +151,41 @@ func (s *Server) createPlan(w http.ResponseWriter, r *http.Request) {
 	if err=tx.Commit(); err != nil { writeError(w,500,"database_error","could not commit plan"); return }
 	s.audit("admin","plan.created","",planID)
 	writeJSON(w,201,map[string]any{"id":planID,"product_id":productID,"code":req.Code,"name":req.Name,"billing_type":req.BillingType,"duration_days":req.DurationDays,"device_limit":req.DeviceLimit,"offline_grace_days":req.OfflineGraceDays,"entitlements":req.Entitlements})
+}
+
+
+func migrateActivationTable(db *sql.DB) error {
+	rows, err := db.Query("PRAGMA index_list(activations)")
+	if err != nil { return err }
+	needsRebuild := false
+	for rows.Next() {
+		var seq, unique, partial int
+		var name, origin string
+		if err := rows.Scan(&seq, &name, &unique, &origin, &partial); err != nil { rows.Close(); return err }
+		if unique != 1 { continue }
+		info, err := db.Query("PRAGMA index_info(\"" + strings.ReplaceAll(name, "\"", "\"\"") + "\")")
+		if err != nil { rows.Close(); return err }
+		columns := make([]string, 0, 2)
+		for info.Next() {
+			var indexSeq, cid int
+			var column string
+			if err := info.Scan(&indexSeq, &cid, &column); err != nil { info.Close(); rows.Close(); return err }
+			columns = append(columns, column)
+		}
+		infoErr := info.Err()
+		info.Close()
+		if infoErr != nil { rows.Close(); return infoErr }
+		if len(columns) == 1 && columns[0] == "license_id" { needsRebuild = true }
+	}
+	if err := rows.Err(); err != nil { rows.Close(); return err }
+	rows.Close()
+	if !needsRebuild { return nil }
+
+	_, err = db.Exec("CREATE TABLE activations_rebuild (id TEXT PRIMARY KEY, license_id TEXT NOT NULL REFERENCES licenses(id), installation_id TEXT NOT NULL, app_version TEXT NOT NULL DEFAULT '', activated_at INTEGER NOT NULL, last_seen_at INTEGER NOT NULL, UNIQUE(license_id, installation_id))")
+	if err != nil { return err }
+	if _, err = db.Exec("INSERT INTO activations_rebuild(id,license_id,installation_id,app_version,activated_at,last_seen_at) SELECT id,license_id,installation_id,app_version,activated_at,last_seen_at FROM activations"); err != nil { return err }
+	if _, err = db.Exec("DROP TABLE activations"); err != nil { return err }
+	if _, err = db.Exec("ALTER TABLE activations_rebuild RENAME TO activations"); err != nil { return err }
+	_, err = db.Exec("CREATE INDEX IF NOT EXISTS idx_activations_license ON activations(license_id)")
+	return err
 }
