@@ -157,28 +157,32 @@ func (s *Server) createPlan(w http.ResponseWriter, r *http.Request) {
 func migrateActivationTable(db *sql.DB) error {
 	rows, err := db.Query("PRAGMA index_list(activations)")
 	if err != nil { return err }
-	needsRebuild := false
+	uniqueIndexes := make([]string, 0, 2)
 	for rows.Next() {
 		var seq, unique, partial int
 		var name, origin string
 		if err := rows.Scan(&seq, &name, &unique, &origin, &partial); err != nil { rows.Close(); return err }
-		if unique != 1 { continue }
+		if unique == 1 { uniqueIndexes = append(uniqueIndexes, name) }
+	}
+	if err := rows.Err(); err != nil { rows.Close(); return err }
+	rows.Close()
+
+	needsRebuild := false
+	for _, name := range uniqueIndexes {
 		info, err := db.Query("PRAGMA index_info(\"" + strings.ReplaceAll(name, "\"", "\"\"") + "\")")
-		if err != nil { rows.Close(); return err }
+		if err != nil { return err }
 		columns := make([]string, 0, 2)
 		for info.Next() {
 			var indexSeq, cid int
 			var column string
-			if err := info.Scan(&indexSeq, &cid, &column); err != nil { info.Close(); rows.Close(); return err }
+			if err := info.Scan(&indexSeq, &cid, &column); err != nil { info.Close(); return err }
 			columns = append(columns, column)
 		}
 		infoErr := info.Err()
 		info.Close()
-		if infoErr != nil { rows.Close(); return infoErr }
+		if infoErr != nil { return infoErr }
 		if len(columns) == 1 && columns[0] == "license_id" { needsRebuild = true }
 	}
-	if err := rows.Err(); err != nil { rows.Close(); return err }
-	rows.Close()
 	if !needsRebuild { return nil }
 
 	_, err = db.Exec("CREATE TABLE activations_rebuild (id TEXT PRIMARY KEY, license_id TEXT NOT NULL REFERENCES licenses(id), installation_id TEXT NOT NULL, app_version TEXT NOT NULL DEFAULT '', activated_at INTEGER NOT NULL, last_seen_at INTEGER NOT NULL, UNIQUE(license_id, installation_id))")
