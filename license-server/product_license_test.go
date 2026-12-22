@@ -66,15 +66,15 @@ func TestProductPlanDeviceLimitAndGraceAreApplied(t *testing.T) {
 	if err:=json.Unmarshal(res.Body.Bytes(),&payload); err!=nil { t.Fatal(err) }
 	if payload["offline_grace_days"]!=float64(7) || payload["device_limit"]!=float64(2) { t.Fatalf("plan policy not applied: %#v",payload) }
 
-	secondBody := "{\\"license_key\\":\\"" + rawKey + "\\",\\"installation_id\\":\\"installation-identifier-0002\\",\\"app_version\\":\\"1.0\\"}"
-	secondReq := httptest.NewRequest("POST","/v1/products/kafa-tool/activations",strings.NewReader(secondBody))
+	secondPayload, _ := json.Marshal(map[string]string{"license_key": rawKey, "installation_id": "installation-identifier-0002", "app_version": "1.0"})
+	secondReq := httptest.NewRequest("POST","/v1/products/kafa-tool/activations",strings.NewReader(string(secondPayload)))
 	secondReq.SetPathValue("id","kafa-tool")
 	secondRes := httptest.NewRecorder()
 	s.activateProduct(secondRes,secondReq)
 	if secondRes.Code != 200 { t.Fatalf("second device should be allowed: %d %s",secondRes.Code,secondRes.Body.String()) }
 
-	thirdBody := "{\\"license_key\\":\\"" + rawKey + "\\",\\"installation_id\\":\\"installation-identifier-0003\\",\\"app_version\\":\\"1.0\\"}"
-	thirdReq := httptest.NewRequest("POST","/v1/products/kafa-tool/activations",strings.NewReader(thirdBody))
+	thirdPayload, _ := json.Marshal(map[string]string{"license_key": rawKey, "installation_id": "installation-identifier-0003", "app_version": "1.0"})
+	thirdReq := httptest.NewRequest("POST","/v1/products/kafa-tool/activations",strings.NewReader(string(thirdPayload)))
 	thirdReq.SetPathValue("id","kafa-tool")
 	thirdRes := httptest.NewRecorder()
 	s.activateProduct(thirdRes,thirdReq)
