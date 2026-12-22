@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	_ "modernc.org/sqlite"
 )
@@ -19,11 +20,10 @@ func testServer(t *testing.T) *Server {
 	if err != nil { t.Fatal(err) }
 	db.SetMaxOpenConns(1)
 	if err := migrate(db); err != nil { t.Fatal(err) }
-	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	_, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil { t.Fatal(err) }
-	_ = pub
 	t.Cleanup(func(){ _ = db.Close() })
-	return &Server{db:db,adminToken:"test-admin-token-with-more-than-32-characters",privateKey:priv,publicKey:priv.Public().(ed25519.PublicKey),gracePeriod:30*24*60*60*1000000000}
+	return &Server{db:db,adminToken:"test-admin-token-with-more-than-32-characters",privateKey:priv,publicKey:priv.Public().(ed25519.PublicKey),gracePeriod:30*24*time.Hour}
 }
 
 func TestManualPaymentMustBeVerified(t *testing.T) {
@@ -60,7 +60,7 @@ func TestLicenseActivationLimitedToOneInstallation(t *testing.T) {
 
 func TestActivationTokenSignatureAndExpiry(t *testing.T) {
 	s:=testServer(t)
-	token,_,err:=s.issueToken("activation-1","license-1",timeNow())
+	token,_,err:=s.issueToken("activation-1","license-1",time.Now().UTC())
 	if err!=nil { t.Fatal(err) }
 	req:=httptest.NewRequest(http.MethodGet,"/v1/licenses/status",nil)
 	req.Header.Set("Authorization","Bearer "+token)
