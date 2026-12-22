@@ -39,6 +39,7 @@ type Server struct {
 type licenseClaims struct {
 	ActivationID string `json:"activation_id"`
 	LicenseID    string `json:"license_id"`
+	ProductID    string `json:"product_id,omitempty"`
 	IssuedAt     int64  `json:"iat"`
 	ExpiresAt    int64  `json:"exp"`
 }
@@ -99,6 +100,10 @@ func main() {
 	mux.HandleFunc("GET /v1/products", s.listProducts)
 	mux.Handle("POST /v1/admin/products", s.admin(http.HandlerFunc(s.createProduct)))
 	mux.Handle("POST /v1/admin/products/{id}/plans", s.admin(http.HandlerFunc(s.createPlan)))
+	mux.Handle("POST /v1/admin/products/{id}/licenses", s.admin(http.HandlerFunc(s.createProductLicense)))
+	mux.HandleFunc("POST /v1/products/{id}/activations", s.activateProduct)
+	mux.HandleFunc("POST /v1/products/{id}/activations/refresh", s.refreshProduct)
+	mux.HandleFunc("GET /v1/products/{id}/licenses/status", s.statusProduct)
 	mux.HandleFunc("POST /v1/activations", s.activate)
 	mux.HandleFunc("POST /v1/activations/refresh", s.refresh)
 	mux.HandleFunc("GET /v1/licenses/status", s.status)
