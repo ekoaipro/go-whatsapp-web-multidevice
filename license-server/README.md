@@ -28,6 +28,10 @@ New endpoints:
 - `GET /v1/products` — list active products.
 - `POST /v1/admin/products` — create a product.
 - `POST /v1/admin/products/{id}/plans` — create a plan and its entitlements.
+- `POST /v1/admin/products/{id}/licenses` — issue a license for a product plan after manual payment verification.
+- `POST /v1/products/{id}/activations` — activate a key only within its owning product.
+- `POST /v1/products/{id}/activations/refresh` — refresh a product-bound signed token.
+- `GET /v1/products/{id}/licenses/status` — check product-bound license status.
 
 Admin endpoints require `Authorization: Bearer $LICENSE_ADMIN_TOKEN`.
 
@@ -49,7 +53,7 @@ curl -X POST http://127.0.0.1:8091/v1/admin/products/kafa-crm/plans \
   -d '{"code":"pro-annual","name":"Pro Annual","billing_type":"recurring","duration_days":365,"device_limit":3,"offline_grace_days":14,"entitlements":{"contacts.import":true,"campaigns.max":100}}'
 ```
 
-A lifetime plan uses `billing_type: "lifetime"` and `duration_days: 0`. Device limits and offline grace are plan-specific for future issuance/activation flows.
+A lifetime plan uses `billing_type: "lifetime"` and `duration_days: 0`. The product-scoped issue/activation endpoints apply the plan device limit and offline grace, enforce term expiry, include entitlements in the activation response, and bind `product_id` into the signed token. A token for one product is rejected by another product route.
 
 ## Run locally
 
@@ -75,7 +79,7 @@ Persist the signing key securely across restarts. Do not regenerate it after dep
 - `POST /v1/admin/licenses`
 - `POST /v1/admin/licenses/{id}/revoke`
 
-The original issuance/activation handlers are retained in this compatibility stage and continue to apply GOWA Blast lifetime / one-device / 30-day settings. The new catalog establishes the normalized product/plan layer; product-scoped issuance, product ID binding in signed tokens, entitlement enforcement, and client SDK integration remain the next implementation slice and must be completed before this service is treated as a fully multi-product production platform.
+The original GOWA Blast routes remain available for backward compatibility with the MVP client. New products should use the product-scoped routes above. GOWA Blast is seeded with a `lifetime` plan configured for one device and 30-day offline grace; its existing license and activation rows are preserved by the additive migration.
 
 ## Security and production readiness
 
@@ -83,5 +87,6 @@ The original issuance/activation handlers are retained in this compatibility sta
 - Keep signing private keys server-side; clients only pin the public key.
 - Use HTTPS, request rate limiting, durable backups, monitoring, and restricted admin access.
 - Replace the single admin bearer token with admin users, roles, MFA, and session management before production.
-- Add product-scoped license issuance and bind the product identity into activation tokens before onboarding another product.
+- Client applications must pin the Ed25519 public key and enforce returned entitlements locally; client SDKs are not included yet.
+- Admin/member web UI, payment webhooks, customer self-service device reset, and deployment hardening are not included yet.
 - Add database migration tests and integration tests against the deployment database before production.
