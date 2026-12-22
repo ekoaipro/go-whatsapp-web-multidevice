@@ -1,14 +1,55 @@
-# GOWA Blast License Server (MVP)
+# KAFA Digital License Platform — Multi-product API foundation
 
-A separately runnable Go module for issuing and validating GOWA Blast lifetime licenses. The first version supports manually verified payments; it does not include a customer portal or payment gateway.
+A Go-based licensing service for multiple KAFA Digital software products. This branch evolves the original GOWA Blast MVP through additive SQLite migrations so existing GOWA Blast license rows remain assigned to the original policy.
 
-## Fixed MVP policy
+## Preserved GOWA Blast policy
 
-- Plan: lifetime.
-- Device limit: one installation per license.
-- Offline grace: 30 days. The server issues an Ed25519-signed activation token valid for 30 days; the Windows client must verify it locally using the public key from deployment configuration.
-- A license is issued only when an admin explicitly sets `payment_verified: true`.
-- License keys are stored as SHA-256 hashes. The raw key is returned once at creation.
+- Product ID: `gowa-blast`
+- Plan: `lifetime`
+- Expiration: none
+- Device limit: 1 computer per license
+- Offline grace: 30 days
+- Payment: manual verification required before issuing a license
+- Activation token: Ed25519 signed; the private key remains server-side
+
+The migration seeds the GOWA Blast product and lifetime plan and assigns existing license records to them. Existing license keys and activation rows are not regenerated.
+
+## Multi-product catalog
+
+New tables:
+
+- `products`: product identity and status.
+- `plans`: product-specific billing type, duration, device limit, and offline grace.
+- `plan_entitlements`: JSON-valued feature entitlements associated with a plan.
+- `licenses.product_id` and `licenses.plan_id`: additive product/plan ownership columns.
+
+New endpoints:
+
+- `GET /v1/products` — list active products.
+- `POST /v1/admin/products` — create a product.
+- `POST /v1/admin/products/{id}/plans` — create a plan and its entitlements.
+
+Admin endpoints require `Authorization: Bearer $LICENSE_ADMIN_TOKEN`.
+
+### Create a product
+
+```sh
+curl -X POST http://127.0.0.1:8091/v1/admin/products \
+  -H "Authorization: Bearer $LICENSE_ADMIN_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"id":"kafa-crm","name":"KAFA CRM","description":"Customer relationship management"}'
+```
+
+### Create a plan
+
+```sh
+curl -X POST http://127.0.0.1:8091/v1/admin/products/kafa-crm/plans \
+  -H "Authorization: Bearer $LICENSE_ADMIN_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"code":"pro-annual","name":"Pro Annual","billing_type":"recurring","duration_days":365,"device_limit":3,"offline_grace_days":14,"entitlements":{"contacts.import":true,"campaigns.max":100}}'
+```
+
+A lifetime plan uses `billing_type: "lifetime"` and `duration_days: 0`. Device limits and offline grace are plan-specific for future issuance/activation flows.
 
 ## Run locally
 
@@ -22,50 +63,25 @@ export LICENSE_SIGNING_PRIVATE_KEY="$(go run . -generate-signing-key)"
 go run .
 ```
 
-The signing key must be persisted securely across restarts. Do not regenerate it after deployment. Put the service behind HTTPS and set `LICENSE_ADDR` to an appropriate interface (for example `:8091`) only in a protected deployment environment.
+Persist the signing key securely across restarts. Do not regenerate it after deployment. Put the service behind HTTPS and configure backups, monitoring, and rate limiting before public use.
 
-## Endpoints
+## Existing GOWA Blast endpoints
 
 - `GET /healthz`
-- `GET /v1/meta` — product policy and Ed25519 public key.
-- `POST /v1/activations` — activate a license on one installation.
-- `POST /v1/activations/refresh` — renew an activation token while online.
-- `GET /v1/licenses/status` — current server-side license status.
-- `POST /v1/admin/licenses` — issue a lifetime license (admin bearer token).
-- `POST /v1/admin/licenses/{id}/revoke` — revoke a license (admin bearer token).
+- `GET /v1/meta`
+- `POST /v1/activations`
+- `POST /v1/activations/refresh`
+- `GET /v1/licenses/status`
+- `POST /v1/admin/licenses`
+- `POST /v1/admin/licenses/{id}/revoke`
 
-### Issue a license after manual payment verification
+The original issuance/activation handlers are retained in this compatibility stage and continue to apply GOWA Blast lifetime / one-device / 30-day settings. The new catalog establishes the normalized product/plan layer; product-scoped issuance, product ID binding in signed tokens, entitlement enforcement, and client SDK integration remain the next implementation slice and must be completed before this service is treated as a fully multi-product production platform.
 
-```sh
-curl -X POST http://127.0.0.1:8091/v1/admin/licenses \
-  -H "Authorization: Bearer $LICENSE_ADMIN_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"customer_name":"Customer","customer_email":"customer@example.com","order_reference":"ORDER-001","payment_reference":"TRANSFER-001","payment_verified":true}'
-```
+## Security and production readiness
 
-The response contains the raw license key exactly once. Deliver it to the customer through the agreed private channel.
-
-### Activate
-
-```sh
-curl -X POST http://127.0.0.1:8091/v1/activations \
-  -H "Content-Type: application/json" \
-  -d '{"license_key":"GOWA-...","installation_id":"a-random-stable-installation-id-1234","app_version":"0.1.0"}'
-```
-
-### Refresh token
-
-```sh
-curl -X POST http://127.0.0.1:8091/v1/activations/refresh \
-  -H "Authorization: Bearer ACTIVATION_TOKEN"
-```
-
-## Security and MVP limitations
-
-- Keep `LICENSE_ADMIN_TOKEN` and `LICENSE_SIGNING_PRIVATE_KEY` in a secret manager; never commit them or embed them in GOWA Blast.
-- TLS termination, durable backups, monitoring, and network-level rate limiting are deployment requirements.
-- Admin authentication is a single bearer secret in this MVP. Before public production use, add individual admin accounts, roles, MFA, session management, and an admin UI.
-- The client must pin the deployment's Ed25519 public key and verify token signatures locally. A successful server activation alone is not an offline verification implementation.
-- The 30-day token validity is the offline grace period; client must not extend it locally.
-- This MVP has no self-service deactivation, member area, payment webhooks, email delivery, or audit-log browsing UI yet.
-- Database schema and API are versioned for later migration; do not expose the service publicly until TLS, rate limiting, backups, and admin access controls are configured.
+- Never commit `LICENSE_ADMIN_TOKEN` or `LICENSE_SIGNING_PRIVATE_KEY`.
+- Keep signing private keys server-side; clients only pin the public key.
+- Use HTTPS, request rate limiting, durable backups, monitoring, and restricted admin access.
+- Replace the single admin bearer token with admin users, roles, MFA, and session management before production.
+- Add product-scoped license issuance and bind the product identity into activation tokens before onboarding another product.
+- Add database migration tests and integration tests against the deployment database before production.
